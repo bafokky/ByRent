@@ -67,7 +67,7 @@ pipeline {
 
         stage('Run Application') {
             steps {
-                bat "java -Dapp.config=\"${env.CONFIG_FILE}\" -jar target\\byrent-1.0-SNAPSHOT.jar"
+                bat "java -Dapp.config=\"${env.CONFIG_FILE}\" -Dmetrics.port=0 -Dmetrics.autostop=true -jar target\\byrent-1.0-SNAPSHOT.jar"
             }
         }
     }

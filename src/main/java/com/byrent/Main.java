@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 
 public class Main {
 
-    private static final int PORT = 8080;
+    private static final int DEFAULT_METRICS_PORT = 8081;
     private static final int HTTP_STATUS_OK = 200;
     private static final int DEFAULT_RENTAL_HOURS = 2;
     private static final int SHORT_RENTAL_HOURS = 1;
@@ -100,9 +100,18 @@ public class Main {
         }
     }
 
+    private static int resolveMetricsPort() {
+        String portProp = System.getProperty("metrics.port");
+        if (portProp != null && !portProp.isBlank()) {
+            return Integer.parseInt(portProp.trim());
+        }
+        return DEFAULT_METRICS_PORT;
+    }
+
     private static void startMetricsServer(PrometheusMeterRegistry registry) throws IOException {
+        int port = resolveMetricsPort();
         // Запуск HTTP-сервера для отдачи метрик Prometheus
-        HttpServer server = HttpServer.create(new InetSocketAddress(PORT), 0);
+        HttpServer server = HttpServer.create(new InetSocketAddress(port), 0);
         server.createContext("/metrics", exchange -> {
             String response = registry.scrape();
 
@@ -117,8 +126,14 @@ public class Main {
         });
 
         server.start();
+        int actualPort = server.getAddress().getPort();
 
         System.out.println("\nServer running");
-        System.out.println("Metrics available at: http://localhost:8080/metrics");
+        System.out.println("Metrics available at: http://localhost:" + actualPort + "/metrics");
+
+        if (Boolean.parseBoolean(System.getProperty("metrics.autostop", "false"))) {
+            server.stop(0);
+            System.out.println("Metrics server stopped (autostop enabled)");
+        }
     }
 }
