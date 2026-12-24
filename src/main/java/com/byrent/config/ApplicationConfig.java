@@ -100,22 +100,21 @@ public class ApplicationConfig {
         String appName = props.getProperty("app.name", "byrent").trim();
         int maxBicycles = parsePositiveInt(props, "max.available.bicycles");
         int maxRentalHours = parsePositiveInt(props, "max.rental.hours");
-        String secretPassword = resolveSecretPassword();
-        return new ConfigValues(
-                env, appName, mode, maxBicycles, maxRentalHours, loggingLevel, secretPassword);
+        Limits limits = new Limits(maxBicycles, maxRentalHours);
+        Secrets secrets = new Secrets(resolveSecretPassword());
+        return new ConfigValues(env, appName, mode, loggingLevel, limits, secrets);
     }
 
     private static void logLoadedConfig(ConfigValues data) {
-        boolean secretLoaded = data.secretPassword != null && !data.secretPassword.isBlank();
         LOG.info(
                 "Konfiguratsiya uspeshno zagruzhena: env={}, mode={}, maxAvailableBicycles={}, "
                         + "maxRentalHours={}, loggingLevel={}, secretLoaded={}",
                 data.environment,
                 data.mode,
-                data.maxAvailableBicycles,
-                data.maxRentalHours,
+                data.limits.maxAvailableBicycles,
+                data.limits.maxRentalHours,
                 data.loggingLevel,
-                secretLoaded
+                data.secrets.isLoaded()
         );
     }
 
@@ -162,11 +161,11 @@ public class ApplicationConfig {
     }
 
     public int getMaxAvailableBicycles() {
-        return values.maxAvailableBicycles;
+        return values.limits.maxAvailableBicycles;
     }
 
     public int getMaxRentalHours() {
-        return values.maxRentalHours;
+        return values.limits.maxRentalHours;
     }
 
     public String getLoggingLevel() {
@@ -174,37 +173,56 @@ public class ApplicationConfig {
     }
 
     public String getSecretPassword() {
-        return values.secretPassword;
+        return values.secrets.password;
     }
 
     public boolean hasSecretPassword() {
-        return values.secretPassword != null && !values.secretPassword.isBlank();
+        return values.secrets.isLoaded();
+    }
+
+    private static final class Limits {
+        private final int maxAvailableBicycles;
+        private final int maxRentalHours;
+
+        private Limits(int maxAvailableBicycles, int maxRentalHours) {
+            this.maxAvailableBicycles = maxAvailableBicycles;
+            this.maxRentalHours = maxRentalHours;
+        }
+    }
+
+    private static final class Secrets {
+        private final String password;
+
+        private Secrets(String password) {
+            this.password = password;
+        }
+
+        private boolean isLoaded() {
+            return password != null && !password.isBlank();
+        }
     }
 
     private static final class ConfigValues {
         private final String environment;
         private final String appName;
         private final String mode;
-        private final int maxAvailableBicycles;
-        private final int maxRentalHours;
         private final String loggingLevel;
-        private final String secretPassword;
+        private final Limits limits;
+        private final Secrets secrets;
 
         private ConfigValues(
                 String environment,
                 String appName,
                 String mode,
-                int maxAvailableBicycles,
-                int maxRentalHours,
                 String loggingLevel,
-                String secretPassword) {
+                Limits limits,
+                Secrets secrets) {
             this.environment = environment;
             this.appName = appName;
             this.mode = mode;
-            this.maxAvailableBicycles = maxAvailableBicycles;
-            this.maxRentalHours = maxRentalHours;
             this.loggingLevel = loggingLevel;
-            this.secretPassword = secretPassword;
+            this.limits = limits;
+            this.secrets = secrets;
         }
     }
 }
