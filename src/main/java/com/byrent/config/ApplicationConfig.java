@@ -28,29 +28,10 @@ public class ApplicationConfig {
             "logging.level"
     );
 
-    private final String environment;
-    private final String appName;
-    private final String mode;
-    private final int maxAvailableBicycles;
-    private final int maxRentalHours;
-    private final String loggingLevel;
-    private final String secretPassword;
+    private final ConfigValues values;
 
-    private ApplicationConfig(
-            String environment,
-            String appName,
-            String mode,
-            int maxAvailableBicycles,
-            int maxRentalHours,
-            String loggingLevel,
-            String secretPassword) {
-        this.environment = environment;
-        this.appName = appName;
-        this.mode = mode;
-        this.maxAvailableBicycles = maxAvailableBicycles;
-        this.maxRentalHours = maxRentalHours;
-        this.loggingLevel = loggingLevel;
-        this.secretPassword = secretPassword;
+    private ApplicationConfig(ConfigValues values) {
+        this.values = values;
     }
 
     public static ApplicationConfig loadFromSystem() {
@@ -59,7 +40,8 @@ public class ApplicationConfig {
             configPath = System.getenv(CONFIG_ENV);
         }
         if (configPath == null || configPath.isBlank()) {
-            String message = "Ne ukazano imya fayla konfiguratsii (" + CONFIG_PROPERTY + " / " + CONFIG_ENV + ")";
+            String message = "Ne ukazano imya fayla konfiguratsii ("
+                    + CONFIG_PROPERTY + " / " + CONFIG_ENV + ")";
             LOG.error(message);
             throw new IllegalArgumentException(message);
         }
@@ -68,30 +50,8 @@ public class ApplicationConfig {
 
     public static ApplicationConfig loadFromFile(String filePath) {
         Objects.requireNonNull(filePath, "filePath must not be null");
-        Path path = Path.of(filePath);
-        if (!Files.exists(path) || !Files.isRegularFile(path)) {
-            String message = "Fayl konfiguratsii ne nayden: " + filePath;
-            LOG.error(message);
-            throw new IllegalArgumentException(message);
-        }
-
-        Properties props = new Properties();
-        try (InputStream input = Files.newInputStream(path)) {
-            props.load(input);
-        } catch (IOException e) {
-            String message = "Oshibka chteniya fayla konfiguratsii: " + filePath;
-            LOG.error(message, e);
-            throw new IllegalStateException(message, e);
-        }
-
-        for (String key : REQUIRED_KEYS) {
-            String value = props.getProperty(key);
-            if (value == null || value.isBlank()) {
-                String message = "Otsutstvuet obyazatelny parametr: " + key;
-                LOG.error(message);
-                throw new IllegalArgumentException(message);
-            }
-        }
+        Properties props = readProperties(Path.of(filePath), filePath);
+        validateRequiredKeys(props);
 
         String env = props.getProperty("app.environment").trim();
         if (!ALLOWED_ENVIRONMENTS.contains(env)) {
@@ -100,36 +60,63 @@ public class ApplicationConfig {
             throw new IllegalArgumentException(message);
         }
 
+        ConfigValues parsed = buildValues(props, env);
+        ApplicationConfig config = new ApplicationConfig(parsed);
+        logLoadedConfig(parsed);
+        return config;
+    }
+
+    private static Properties readProperties(Path path, String filePath) {
+        if (!Files.exists(path) || !Files.isRegularFile(path)) {
+            String message = "Fayl konfiguratsii ne nayden: " + filePath;
+            LOG.error(message);
+            throw new IllegalArgumentException(message);
+        }
+        Properties props = new Properties();
+        try (InputStream input = Files.newInputStream(path)) {
+            props.load(input);
+        } catch (IOException e) {
+            String message = "Oshibka chteniya fayla konfiguratsii: " + filePath;
+            LOG.error(message, e);
+            throw new IllegalStateException(message, e);
+        }
+        return props;
+    }
+
+    private static void validateRequiredKeys(Properties props) {
+        for (String key : REQUIRED_KEYS) {
+            String value = props.getProperty(key);
+            if (value == null || value.isBlank()) {
+                String message = "Otsutstvuet obyazatelny parametr: " + key;
+                LOG.error(message);
+                throw new IllegalArgumentException(message);
+            }
+        }
+    }
+
+    private static ConfigValues buildValues(Properties props, String env) {
         String mode = props.getProperty("app.mode").trim();
         String loggingLevel = props.getProperty("logging.level").trim();
         String appName = props.getProperty("app.name", "byrent").trim();
-
         int maxBicycles = parsePositiveInt(props, "max.available.bicycles");
         int maxRentalHours = parsePositiveInt(props, "max.rental.hours");
-
         String secretPassword = resolveSecretPassword();
-        boolean secretLoaded = secretPassword != null && !secretPassword.isBlank();
+        return new ConfigValues(
+                env, appName, mode, maxBicycles, maxRentalHours, loggingLevel, secretPassword);
+    }
 
-        ApplicationConfig config = new ApplicationConfig(
-                env,
-                appName,
-                mode,
-                maxBicycles,
-                maxRentalHours,
-                loggingLevel,
-                secretPassword
-        );
-
+    private static void logLoadedConfig(ConfigValues data) {
+        boolean secretLoaded = data.secretPassword != null && !data.secretPassword.isBlank();
         LOG.info(
-                "Konfiguratsiya uspeshno zagruzhena: env={}, mode={}, maxAvailableBicycles={}, maxRentalHours={}, loggingLevel={}, secretLoaded={}",
-                env,
-                mode,
-                maxBicycles,
-                maxRentalHours,
-                loggingLevel,
+                "Konfiguratsiya uspeshno zagruzhena: env={}, mode={}, maxAvailableBicycles={}, "
+                        + "maxRentalHours={}, loggingLevel={}, secretLoaded={}",
+                data.environment,
+                data.mode,
+                data.maxAvailableBicycles,
+                data.maxRentalHours,
+                data.loggingLevel,
                 secretLoaded
         );
-        return config;
     }
 
     private static String resolveSecretPassword() {
@@ -163,34 +150,61 @@ public class ApplicationConfig {
     }
 
     public String getEnvironment() {
-        return environment;
+        return values.environment;
     }
 
     public String getAppName() {
-        return appName;
+        return values.appName;
     }
 
     public String getMode() {
-        return mode;
+        return values.mode;
     }
 
     public int getMaxAvailableBicycles() {
-        return maxAvailableBicycles;
+        return values.maxAvailableBicycles;
     }
 
     public int getMaxRentalHours() {
-        return maxRentalHours;
+        return values.maxRentalHours;
     }
 
     public String getLoggingLevel() {
-        return loggingLevel;
+        return values.loggingLevel;
     }
 
     public String getSecretPassword() {
-        return secretPassword;
+        return values.secretPassword;
     }
 
     public boolean hasSecretPassword() {
-        return secretPassword != null && !secretPassword.isBlank();
+        return values.secretPassword != null && !values.secretPassword.isBlank();
+    }
+
+    private static final class ConfigValues {
+        private final String environment;
+        private final String appName;
+        private final String mode;
+        private final int maxAvailableBicycles;
+        private final int maxRentalHours;
+        private final String loggingLevel;
+        private final String secretPassword;
+
+        private ConfigValues(
+                String environment,
+                String appName,
+                String mode,
+                int maxAvailableBicycles,
+                int maxRentalHours,
+                String loggingLevel,
+                String secretPassword) {
+            this.environment = environment;
+            this.appName = appName;
+            this.mode = mode;
+            this.maxAvailableBicycles = maxAvailableBicycles;
+            this.maxRentalHours = maxRentalHours;
+            this.loggingLevel = loggingLevel;
+            this.secretPassword = secretPassword;
+        }
     }
 }
