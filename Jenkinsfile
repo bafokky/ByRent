@@ -64,5 +64,11 @@ pipeline {
                 bat "mvn -Dapp.config=\"${env.CONFIG_FILE}\" package -DskipTests"
             }
         }
+
+        stage('Run Application') {
+            steps {
+                bat "java -Dapp.config=\"${env.CONFIG_FILE}\" -jar target\\byrent-1.0-SNAPSHOT.jar"
+            }
+        }
     }
 }
