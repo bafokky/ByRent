@@ -95,25 +95,28 @@ public class ApplicationConfig {
     }
 
     private static ConfigValues buildValues(Properties props, String env) {
-        String mode = props.getProperty("app.mode").trim();
-        String loggingLevel = props.getProperty("logging.level").trim();
-        String appName = props.getProperty("app.name", "byrent").trim();
-        int maxBicycles = parsePositiveInt(props, "max.available.bicycles");
-        int maxRentalHours = parsePositiveInt(props, "max.rental.hours");
-        Limits limits = new Limits(maxBicycles, maxRentalHours);
+        AppMeta meta = new AppMeta(env, props.getProperty("app.name", "byrent").trim());
+        RuntimeSettings runtime = new RuntimeSettings(
+                props.getProperty("app.mode").trim(),
+                props.getProperty("logging.level").trim()
+        );
+        Limits limits = new Limits(
+                parsePositiveInt(props, "max.available.bicycles"),
+                parsePositiveInt(props, "max.rental.hours")
+        );
         Secrets secrets = new Secrets(resolveSecretPassword());
-        return new ConfigValues(env, appName, mode, loggingLevel, limits, secrets);
+        return new ConfigValues(meta, runtime, limits, secrets);
     }
 
     private static void logLoadedConfig(ConfigValues data) {
         LOG.info(
                 "Konfiguratsiya uspeshno zagruzhena: env={}, mode={}, maxAvailableBicycles={}, "
                         + "maxRentalHours={}, loggingLevel={}, secretLoaded={}",
-                data.environment,
-                data.mode,
+                data.meta.environment,
+                data.runtime.mode,
                 data.limits.maxAvailableBicycles,
                 data.limits.maxRentalHours,
-                data.loggingLevel,
+                data.runtime.loggingLevel,
                 data.secrets.isLoaded()
         );
     }
@@ -149,15 +152,15 @@ public class ApplicationConfig {
     }
 
     public String getEnvironment() {
-        return values.environment;
+        return values.meta.environment;
     }
 
     public String getAppName() {
-        return values.appName;
+        return values.meta.appName;
     }
 
     public String getMode() {
-        return values.mode;
+        return values.runtime.mode;
     }
 
     public int getMaxAvailableBicycles() {
@@ -169,7 +172,7 @@ public class ApplicationConfig {
     }
 
     public String getLoggingLevel() {
-        return values.loggingLevel;
+        return values.runtime.loggingLevel;
     }
 
     public String getSecretPassword() {
@@ -178,6 +181,26 @@ public class ApplicationConfig {
 
     public boolean hasSecretPassword() {
         return values.secrets.isLoaded();
+    }
+
+    private static final class AppMeta {
+        private final String environment;
+        private final String appName;
+
+        private AppMeta(String environment, String appName) {
+            this.environment = environment;
+            this.appName = appName;
+        }
+    }
+
+    private static final class RuntimeSettings {
+        private final String mode;
+        private final String loggingLevel;
+
+        private RuntimeSettings(String mode, String loggingLevel) {
+            this.mode = mode;
+            this.loggingLevel = loggingLevel;
+        }
     }
 
     private static final class Limits {
@@ -203,24 +226,18 @@ public class ApplicationConfig {
     }
 
     private static final class ConfigValues {
-        private final String environment;
-        private final String appName;
-        private final String mode;
-        private final String loggingLevel;
+        private final AppMeta meta;
+        private final RuntimeSettings runtime;
         private final Limits limits;
         private final Secrets secrets;
 
         private ConfigValues(
-                String environment,
-                String appName,
-                String mode,
-                String loggingLevel,
+                AppMeta meta,
+                RuntimeSettings runtime,
                 Limits limits,
                 Secrets secrets) {
-            this.environment = environment;
-            this.appName = appName;
-            this.mode = mode;
-            this.loggingLevel = loggingLevel;
+            this.meta = meta;
+            this.runtime = runtime;
             this.limits = limits;
             this.secrets = secrets;
         }
