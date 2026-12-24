@@ -19,13 +19,13 @@ public class ApplicationConfig {
     private static final String CONFIG_ENV = "APP_CONFIG";
     private static final String SECRET_ENV = "BYRENT_PASS";
     private static final String SECRET_PROPERTY = "byrent.pass";
+    private static final String DEFAULT_LOGGING_LEVEL = "INFO";
     private static final Set<String> ALLOWED_ENVIRONMENTS = Set.of("dev", "test");
     private static final List<String> REQUIRED_KEYS = List.of(
             "app.environment",
             "app.mode",
             "max.available.bicycles",
-            "max.rental.hours",
-            "logging.level"
+            "max.rental.hours"
     );
 
     private final ConfigValues values;
@@ -96,9 +96,13 @@ public class ApplicationConfig {
 
     private static ConfigValues buildValues(Properties props, String env) {
         AppMeta meta = new AppMeta(env, props.getProperty("app.name", "byrent").trim());
+        String rawLevel = props.getProperty("logging.level");
+        String loggingLevel = (rawLevel == null || rawLevel.isBlank())
+                ? DEFAULT_LOGGING_LEVEL
+                : rawLevel.trim();
         RuntimeSettings runtime = new RuntimeSettings(
                 props.getProperty("app.mode").trim(),
-                props.getProperty("logging.level").trim()
+                loggingLevel
         );
         Limits limits = new Limits(
                 parsePositiveInt(props, "max.available.bicycles"),

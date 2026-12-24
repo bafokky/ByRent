@@ -143,6 +143,6 @@ class ApplicationConfigTest {
                 IllegalArgumentException.class,
                 () -> ApplicationConfig.loadFromFile(missingFile.toString()));
 
-        assertTrue(ex.getMessage().contains("not found"));
+        assertTrue(ex.getMessage().contains("ne nayden"));
     }
 }
