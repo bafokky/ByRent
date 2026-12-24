@@ -13,7 +13,7 @@ import org.slf4j.LoggerFactory;
 
 public class ApplicationConfig {
 
-    private static final Logger log = LoggerFactory.getLogger(ApplicationConfig.class);
+    private static final Logger LOG = LoggerFactory.getLogger(ApplicationConfig.class);
 
     private static final String CONFIG_PROPERTY = "app.config";
     private static final String CONFIG_ENV = "APP_CONFIG";
@@ -60,7 +60,7 @@ public class ApplicationConfig {
         }
         if (configPath == null || configPath.isBlank()) {
             String message = "Ne ukazano imya fayla konfiguratsii (" + CONFIG_PROPERTY + " / " + CONFIG_ENV + ")";
-            log.error(message);
+            LOG.error(message);
             throw new IllegalArgumentException(message);
         }
         return loadFromFile(configPath.trim());
@@ -71,7 +71,7 @@ public class ApplicationConfig {
         Path path = Path.of(filePath);
         if (!Files.exists(path) || !Files.isRegularFile(path)) {
             String message = "Fayl konfiguratsii ne nayden: " + filePath;
-            log.error(message);
+            LOG.error(message);
             throw new IllegalArgumentException(message);
         }
 
@@ -80,7 +80,7 @@ public class ApplicationConfig {
             props.load(input);
         } catch (IOException e) {
             String message = "Oshibka chteniya fayla konfiguratsii: " + filePath;
-            log.error(message, e);
+            LOG.error(message, e);
             throw new IllegalStateException(message, e);
         }
 
@@ -88,7 +88,7 @@ public class ApplicationConfig {
             String value = props.getProperty(key);
             if (value == null || value.isBlank()) {
                 String message = "Otsutstvuet obyazatelny parametr: " + key;
-                log.error(message);
+                LOG.error(message);
                 throw new IllegalArgumentException(message);
             }
         }
@@ -96,7 +96,7 @@ public class ApplicationConfig {
         String env = props.getProperty("app.environment").trim();
         if (!ALLOWED_ENVIRONMENTS.contains(env)) {
             String message = "Unsupported value for app.environment: " + env;
-            log.error(message);
+            LOG.error(message);
             throw new IllegalArgumentException(message);
         }
 
@@ -120,7 +120,7 @@ public class ApplicationConfig {
                 secretPassword
         );
 
-        log.info(
+        LOG.info(
                 "Konfiguratsiya uspeshno zagruzhena: env={}, mode={}, maxAvailableBicycles={}, maxRentalHours={}, loggingLevel={}, secretLoaded={}",
                 env,
                 mode,
@@ -151,12 +151,12 @@ public class ApplicationConfig {
             value = Integer.parseInt(raw);
         } catch (NumberFormatException e) {
             String message = "Parametr " + key + " dolzhen byt tselim chislom, polucheno: " + raw;
-            log.error(message, e);
+            LOG.error(message, e);
             throw new IllegalArgumentException(message, e);
         }
         if (value <= 0) {
             String message = "Parametr " + key + " dolzhen byt > 0, polucheno: " + value;
-            log.error(message);
+            LOG.error(message);
             throw new IllegalArgumentException(message);
         }
         return value;
