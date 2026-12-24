@@ -1,28 +1,32 @@
 package com.byrent.config;
 
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class ApplicationConfig {
-    private static final Logger LOG = LoggerFactory.getLogger(ApplicationConfig.class);
 
-    private static final String PROP_CONFIG_PATH = "app.config";
-    private static final String ENV_CONFIG_PATH = "APP_CONFIG";
-    private static final String KEY_ENVIRONMENT = "app.environment";
-    private static final String KEY_APP_NAME = "app.name";
-    private static final String KEY_APP_MODE = "app.mode";
-    private static final String KEY_MAX_AVAILABLE_BICYCLES = "max.available.bicycles";
-    private static final String KEY_MAX_RENTAL_HOURS = "max.rental.hours";
-    private static final String KEY_LOGGING_LEVEL = "logging.level";
-    private static final String DEFAULT_LOGGING_LEVEL = "INFO";
+    private static final Logger log = LoggerFactory.getLogger(ApplicationConfig.class);
 
-    private static final Set<String> ALLOWED_ENVS = Set.of("dev", "test");
-    private static final Set<String> ALLOWED_MODES = Set.of("server", "batch");
+    private static final String CONFIG_PROPERTY = "app.config";
+    private static final String CONFIG_ENV = "APP_CONFIG";
+    private static final String SECRET_ENV = "BYRENT_PASS";
+    private static final String SECRET_PROPERTY = "byrent.pass";
+    private static final Set<String> ALLOWED_ENVIRONMENTS = Set.of("dev", "test");
+    private static final List<String> REQUIRED_KEYS = List.of(
+            "app.environment",
+            "app.mode",
+            "max.available.bicycles",
+            "max.rental.hours",
+            "logging.level"
+    );
 
     private final String environment;
     private final String appName;
@@ -30,114 +34,130 @@ public class ApplicationConfig {
     private final int maxAvailableBicycles;
     private final int maxRentalHours;
     private final String loggingLevel;
+    private final String secretPassword;
 
-    private record ConfigValues(
+    private ApplicationConfig(
             String environment,
             String appName,
             String mode,
             int maxAvailableBicycles,
             int maxRentalHours,
-            String loggingLevel) {
-    }
-
-    private ApplicationConfig(ConfigValues values) {
-        this.environment = values.environment();
-        this.appName = values.appName();
-        this.mode = values.mode();
-        this.maxAvailableBicycles = values.maxAvailableBicycles();
-        this.maxRentalHours = values.maxRentalHours();
-        this.loggingLevel = values.loggingLevel();
+            String loggingLevel,
+            String secretPassword) {
+        this.environment = environment;
+        this.appName = appName;
+        this.mode = mode;
+        this.maxAvailableBicycles = maxAvailableBicycles;
+        this.maxRentalHours = maxRentalHours;
+        this.loggingLevel = loggingLevel;
+        this.secretPassword = secretPassword;
     }
 
     public static ApplicationConfig loadFromSystem() {
-        String path = System.getProperty(PROP_CONFIG_PATH);
-        if (path == null || path.isBlank()) {
-            path = System.getenv(ENV_CONFIG_PATH);
+        String configPath = System.getProperty(CONFIG_PROPERTY);
+        if (configPath == null || configPath.isBlank()) {
+            configPath = System.getenv(CONFIG_ENV);
         }
-        if (path == null || path.isBlank()) {
-            LOG.error("Config path is not set (-D{} or {}).", PROP_CONFIG_PATH, ENV_CONFIG_PATH);
-            throw new IllegalArgumentException("Config file path is not specified.");
+        if (configPath == null || configPath.isBlank()) {
+            String message = "Ne ukazano imya fayla konfiguratsii (" + CONFIG_PROPERTY + " / " + CONFIG_ENV + ")";
+            log.error(message);
+            throw new IllegalArgumentException(message);
         }
-        return loadFromFile(path);
+        return loadFromFile(configPath.trim());
     }
 
     public static ApplicationConfig loadFromFile(String filePath) {
-        Properties props = loadProperties(filePath);
+        Objects.requireNonNull(filePath, "filePath must not be null");
+        Path path = Path.of(filePath);
+        if (!Files.exists(path) || !Files.isRegularFile(path)) {
+            String message = "Fayl konfiguratsii ne nayden: " + filePath;
+            log.error(message);
+            throw new IllegalArgumentException(message);
+        }
 
-        String env = requireAllowedValue(props, KEY_ENVIRONMENT, ALLOWED_ENVS);
-        String appName = requireProperty(props, KEY_APP_NAME);
-        String mode = requireAllowedValue(props, KEY_APP_MODE, ALLOWED_MODES);
-        int maxBicycles = requirePositiveInt(props, KEY_MAX_AVAILABLE_BICYCLES);
-        int maxHours = requirePositiveInt(props, KEY_MAX_RENTAL_HOURS);
-        String logLevel = resolveLoggingLevel(props);
+        Properties props = new Properties();
+        try (InputStream input = Files.newInputStream(path)) {
+            props.load(input);
+        } catch (IOException e) {
+            String message = "Oshibka chteniya fayla konfiguratsii: " + filePath;
+            log.error(message, e);
+            throw new IllegalStateException(message, e);
+        }
 
-        LOG.info(
-                "Konfiguratsiya uspeshno zagruzhena: env={}, mode={}, maxAvailableBicycles={}, "
-                        + "maxRentalHours={}, loggingLevel={}",
+        for (String key : REQUIRED_KEYS) {
+            String value = props.getProperty(key);
+            if (value == null || value.isBlank()) {
+                String message = "Otsutstvuet obyazatelny parametr: " + key;
+                log.error(message);
+                throw new IllegalArgumentException(message);
+            }
+        }
+
+        String env = props.getProperty("app.environment").trim();
+        if (!ALLOWED_ENVIRONMENTS.contains(env)) {
+            String message = "Unsupported value for app.environment: " + env;
+            log.error(message);
+            throw new IllegalArgumentException(message);
+        }
+
+        String mode = props.getProperty("app.mode").trim();
+        String loggingLevel = props.getProperty("logging.level").trim();
+        String appName = props.getProperty("app.name", "byrent").trim();
+
+        int maxBicycles = parsePositiveInt(props, "max.available.bicycles");
+        int maxRentalHours = parsePositiveInt(props, "max.rental.hours");
+
+        String secretPassword = resolveSecretPassword();
+        boolean secretLoaded = secretPassword != null && !secretPassword.isBlank();
+
+        ApplicationConfig config = new ApplicationConfig(
+                env,
+                appName,
+                mode,
+                maxBicycles,
+                maxRentalHours,
+                loggingLevel,
+                secretPassword
+        );
+
+        log.info(
+                "Konfiguratsiya uspeshno zagruzhena: env={}, mode={}, maxAvailableBicycles={}, maxRentalHours={}, loggingLevel={}, secretLoaded={}",
                 env,
                 mode,
                 maxBicycles,
-                maxHours,
-                logLevel);
-
-        return new ApplicationConfig(
-                new ConfigValues(env, appName, mode, maxBicycles, maxHours, logLevel));
+                maxRentalHours,
+                loggingLevel,
+                secretLoaded
+        );
+        return config;
     }
 
-    private static Properties loadProperties(String filePath) {
-        Properties props = new Properties();
-        try (InputStream input = new FileInputStream(filePath)) {
-            props.load(input);
-        } catch (IOException e) {
-            LOG.error("Failed to open config file: {}", filePath);
-            throw new IllegalArgumentException(
-                    "Config file not found or inaccessible: " + filePath, e);
+    private static String resolveSecretPassword() {
+        String envSecret = System.getenv(SECRET_ENV);
+        if (envSecret != null && !envSecret.isBlank()) {
+            return envSecret;
         }
-        return props;
-    }
-
-    private static String resolveLoggingLevel(Properties props) {
-        String raw = props.getProperty(KEY_LOGGING_LEVEL);
-        if (raw == null || raw.isBlank()) {
-            return DEFAULT_LOGGING_LEVEL;
+        String propSecret = System.getProperty(SECRET_PROPERTY);
+        if (propSecret != null && !propSecret.isBlank()) {
+            return propSecret;
         }
-        return raw.trim();
+        return null;
     }
 
-    private static String requireAllowedValue(
-            Properties props, String key, Set<String> allowedValues) {
-        String value = requireProperty(props, key);
-        if (!allowedValues.contains(value)) {
-            LOG.error("Unsupported value for {}: {}", key, value);
-            throw new IllegalArgumentException(
-                    "Unsupported value for " + key + ": " + value + ". Allowed: " + allowedValues);
-        }
-        return value;
-    }
-
-    private static String requireProperty(Properties props, String key) {
-        String value = props.getProperty(key);
-        if (value == null || value.isBlank()) {
-            LOG.error("Otsutstvuet obyazatelny parametr: {}", key);
-            throw new IllegalArgumentException("Otsutstvuet obyazatelny parametr: " + key);
-        }
-        return value.trim();
-    }
-
-    private static int requirePositiveInt(Properties props, String key) {
-        String raw = requireProperty(props, key);
+    private static int parsePositiveInt(Properties props, String key) {
+        String raw = props.getProperty(key).trim();
         int value;
         try {
             value = Integer.parseInt(raw);
         } catch (NumberFormatException e) {
-            LOG.error("Parametr {} dolzhen byt chislom, polucheno: {}", key, raw);
-            throw new IllegalArgumentException(
-                    "Nekorrektnoe chislo dlya parametra " + key + ": " + raw, e);
+            String message = "Parametr " + key + " dolzhen byt tselim chislom, polucheno: " + raw;
+            log.error(message, e);
+            throw new IllegalArgumentException(message, e);
         }
         if (value <= 0) {
-            LOG.error("Parametr {} dolzhen byt > 0, polucheno: {}", key, value);
-            throw new IllegalArgumentException(
-                    "Parametr " + key + " dolzhen byt polozhitelnym, polucheno: " + value);
+            String message = "Parametr " + key + " dolzhen byt > 0, polucheno: " + value;
+            log.error(message);
+            throw new IllegalArgumentException(message);
         }
         return value;
     }
@@ -164,5 +184,13 @@ public class ApplicationConfig {
 
     public String getLoggingLevel() {
         return loggingLevel;
+    }
+
+    public String getSecretPassword() {
+        return secretPassword;
+    }
+
+    public boolean hasSecretPassword() {
+        return secretPassword != null && !secretPassword.isBlank();
     }
 }
